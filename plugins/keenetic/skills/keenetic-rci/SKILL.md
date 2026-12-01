@@ -1,6 +1,6 @@
 ---
 name: keenetic-rci
-description: Use when a Keenetic question is not covered by the curated tools and you need rci_call - explains the RCI tree, the paths that exist, the responses that will blow up your context, and the traps that make a wrong call look like success
+description: Use when a Keenetic or Netcraze question is not covered by the curated tools and you need rci_call - explains the RCI tree, the paths that exist, the responses that will blow up your context, and the traps that make a wrong call look like success
 ---
 
 # Reaching the Keenetic API directly
@@ -57,6 +57,18 @@ References clean up on their own: removing `Wireguard1` also dropped the
 `no permit global Wireguard1` line that `Policy0` still carried.
 
 Confirmed on KeeneticOS 5.1.1.
+
+## Adding a domain to a routing list
+
+Lists live in `show/rc/object-group/fqdn` (about 18 KB with a long list). An
+entry is added one per command, the group named in `name`:
+
+```json
+{"object-group": {"fqdn": {"name": "domain-list0", "include": {"address": "example.com"}}}}
+```
+
+Success answers `"domain-list0": added included FQDN "example.com".` A domain
+covers its subdomains. Several entries go as an array of such objects.
 
 ## Three traps
 

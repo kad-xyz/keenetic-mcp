@@ -5,6 +5,8 @@ import { capText } from '../shape/budget.js';
 
 export interface ToolContext {
   client: KeeneticClient;
+  /** Starts every backup file name: the router address, after the profile name if any. */
+  backupName: string;
   maxResponseBytes: number;
   readOnly: boolean;
   /** Snapshots the startup config once, before the first mutating call. */
@@ -35,12 +37,12 @@ export function ok(payload: unknown, maxBytes?: number): ToolResult {
  * it must say what happened and what to do next - never a bare stack trace.
  */
 export function fail(error: unknown): ToolResult {
+  const message = error instanceof Error ? error.message : String(error);
+  // A KeeneticError already says what to do next.
   const text =
     error instanceof KeeneticError
-      ? error.message
-      : error instanceof Error
-        ? `${error.message} Retry, or call get_system_info to check connectivity.`
-        : `${String(error)} Retry, or call get_system_info to check connectivity.`;
+      ? message
+      : `${message} Retry, or call get_system_info to check connectivity.`;
   return { content: [{ type: 'text', text }], isError: true };
 }
 

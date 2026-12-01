@@ -2,11 +2,12 @@
   "name": "keenetic-mcp",
   "version": "0.0.0-dev",
   "mcpName": "io.github.salatmaster/keenetic-mcp",
-  "description": "Control your Keenetic router from Claude, Codex, Cursor, or any MCP agent",
+  "description": "Control your Keenetic or Netcraze router from Claude, Codex, Cursor, or any MCP agent",
   "type": "module",
   "license": "MIT",
   "keywords": [
     "keenetic",
+    "netcraze",
     "router",
     "mcp",
     "model-context-protocol",
@@ -55,11 +56,11 @@
     "smoke": "tsx scripts/smoke.ts"
   },
   "dependencies": {
-    "@modelcontextprotocol/server": "2.0.0",
-    "zod": "^4.2.0"
+    "@modelcontextprotocol/server": "2.4.0",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@modelcontextprotocol/client": "^2.0.0",
+    "@modelcontextprotocol/client": "^2.4.0",
     "@types/node": "^24.0.0",
     "tsx": "^4.23.9",
     "typescript": "^7.0.0",

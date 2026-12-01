@@ -1,9 +1,10 @@
 import type { McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod/v4';
 import { capList } from '../shape/budget.js';
-import { projectInterface } from '../shape/project.js';
+import { addressScope, likelyExit, projectInterface } from '../shape/project.js';
 import { fail, guard, ok, READ_ONLY, type ToolContext, type ToolResult } from './registry.js';
 import { describeWrite, verifiedWrite } from './write.js';
+import { asRecord, str } from '../shape/record.js';
 
 type InterfaceKind = 'all' | 'wan' | 'lan' | 'wifi' | 'vpn' | 'bridge';
 
@@ -17,18 +18,21 @@ type InterfaceKind = 'all' | 'wan' | 'lan' | 'wifi' | 'vpn' | 'bridge';
  */
 async function readInterface(ctx: ToolContext, name: string): Promise<Record<string, unknown>> {
   const raw = await ctx.client.rci.post({ show: { interface: { name } } });
-  const outer = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
-  const show = typeof outer['show'] === 'object' && outer['show'] !== null
-    ? (outer['show'] as Record<string, unknown>)
-    : {};
-  const record = show['interface'];
-  return typeof record === 'object' && record !== null ? (record as Record<string, unknown>) : {};
+  return asRecord(asRecord(asRecord(raw)['show'])['interface']);
 }
+
+// The router cannot fetch a URL through a chosen interface, so this is as close
+// to "the external IP of this link" as it gets without changing the configuration.
+const EXIT_FIELDS =
+  'addressScope says whether the address is public, private or CGNAT (100.64.0.0/10): ' +
+  'a public address on a WAN link is its external IP, a private or CGNAT one means the ' +
+  'external IP is not visible from the router. likelyExit is the endpoint of a WireGuard ' +
+  'tunnel with one peer; many VPN providers exit from it, but not all, so treat it as a hint.';
 
 const VPN_TYPES = new Set(['Wireguard', 'OpenVPN', 'L2TP', 'PPTP', 'IPsec', 'Sstp']);
 
 function matchesKind(id: string, record: Record<string, unknown>, kind: InterfaceKind): boolean {
-  const type = typeof record['type'] === 'string' ? record['type'] : '';
+  const type = str(record, 'type');
   switch (kind) {
     case 'wan':
       return record['role'] === 'inet' || record['defaultgw'] === true;
@@ -53,7 +57,8 @@ export function registerInterfaceTools(server: McpServer, ctx: ToolContext): voi
       description:
         'Every interface on the router - WAN links, bridges, Wi-Fi access points and VPN ' +
         'tunnels - with link state, address and whether it carries the default route. ' +
-        'Summary detail is the default because the full listing is very large.',
+        EXIT_FIELDS +
+        ' Summary detail is the default because the full listing is very large.',
       inputSchema: {
         kind: z
           .enum(['all', 'wan', 'lan', 'wifi', 'vpn', 'bridge'])
@@ -69,14 +74,8 @@ export function registerInterfaceTools(server: McpServer, ctx: ToolContext): voi
     },
     guard(async ({ kind, detail, limit }) => {
       const raw = await ctx.client.rci.get('show/interface');
-      const all = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
-
-      const selected = Object.entries(all).filter(([id, record]) =>
-        matchesKind(
-          id,
-          typeof record === 'object' && record !== null ? (record as Record<string, unknown>) : {},
-          kind ?? 'all'
-        )
+      const selected = Object.entries(asRecord(raw)).filter(([id, record]) =>
+        matchesKind(id, asRecord(record), kind ?? 'all')
       );
 
       const shaped =
@@ -84,13 +83,9 @@ export function registerInterfaceTools(server: McpServer, ctx: ToolContext): voi
           ? selected.map(([id, record]) => ({ id, ...(record as Record<string, unknown>) }))
           : selected.map(([id, record]) => projectInterface(id, record));
 
-      const capped = capList(shaped, limit ?? 100, ctx.maxResponseBytes);
-      return ok({
-        interfaces: capped.items,
-        shown: capped.shown,
-        total: capped.total,
-        ...(capped.note ? { note: capped.note } : {})
-      });
+      // JSON.stringify leaves `note` out when there is none.
+      const { items, shown, total, note } = capList(shaped, limit ?? 100, ctx.maxResponseBytes);
+      return ok({ interfaces: items, shown, total, note });
     })
   );
 
@@ -100,7 +95,8 @@ export function registerInterfaceTools(server: McpServer, ctx: ToolContext): voi
       title: 'Get one interface in full',
       description:
         'Every field for a single interface, including protocol-specific detail such as ' +
-        'WireGuard peers or PPPoE session state. Get the exact name from list_interfaces first.',
+        'WireGuard peers or PPPoE session state. Get the exact name from list_interfaces first. ' +
+        EXIT_FIELDS,
       inputSchema: {
         name: z.string().describe('Interface id, for example Bridge0 or Wireguard3.')
       },
@@ -108,7 +104,12 @@ export function registerInterfaceTools(server: McpServer, ctx: ToolContext): voi
     },
     guard(async ({ name }): Promise<ToolResult> => {
       try {
-        return ok(await readInterface(ctx, name));
+        const record = await readInterface(ctx, name);
+        return ok({
+          ...record,
+          addressScope: addressScope(str(record, 'address')),
+          likelyExit: likelyExit(record)
+        });
       } catch (error) {
         return fail(
           new Error(
@@ -139,10 +140,7 @@ export function registerInterfaceTools(server: McpServer, ctx: ToolContext): voi
     },
     guard(async ({ name, state }): Promise<ToolResult> => {
       const snapshot = await ctx.backup.ensure();
-      const body =
-        state === 'up'
-          ? { interface: { [name]: { up: true } } }
-          : { interface: { [name]: { up: { no: true } } } };
+      const body = { interface: { [name]: { up: state === 'up' ? true : { no: true } } } };
 
       await verifiedWrite({
         apply: () => ctx.client.rci.post(body),
